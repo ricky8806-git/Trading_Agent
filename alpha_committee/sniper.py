@@ -161,7 +161,6 @@ class Sniper:
             return {}
         try:
             import pandas as pd
-            import pandas_ta as ta
 
             df = pd.DataFrame(bars)
             for col in ("c", "h", "l", "v"):
@@ -169,22 +168,26 @@ class Sniper:
 
             closes = df["c"]
 
-            rsi_series = ta.rsi(closes, length=14)
-            rsi = rsi_series.iloc[-1] if rsi_series is not None else None
+            # RSI(14) via Wilder smoothing
+            delta = closes.diff()
+            gain = delta.clip(lower=0).ewm(alpha=1 / 14, adjust=False).mean()
+            loss = (-delta.clip(upper=0)).ewm(alpha=1 / 14, adjust=False).mean()
+            rs = gain / loss.replace(0, float("nan"))
+            rsi_val = (100 - 100 / (1 + rs)).iloc[-1]
 
             df["tp"] = (df["h"] + df["l"] + df["c"]) / 3
             vwap = (df["tp"] * df["v"]).sum() / df["v"].sum()
 
             def _ema(length: int):
-                s = ta.ema(closes, length=length)
-                if s is None or pd.isna(s.iloc[-1]):
+                if len(closes) < length:
                     return None
-                return round(float(s.iloc[-1]), 4)
+                val = closes.ewm(span=length, adjust=False).mean().iloc[-1]
+                return round(float(val), 4) if not pd.isna(val) else None
 
             vol_ratio = df["v"].iloc[-1] / df["v"].mean() if df["v"].mean() > 0 else None
 
             return {
-                "rsi": round(float(rsi), 2) if rsi is not None and not pd.isna(rsi) else None,
+                "rsi": round(float(rsi_val), 2) if not pd.isna(rsi_val) else None,
                 "vwap": round(float(vwap), 4),
                 "ema20": _ema(20),
                 "ema50": _ema(50),
